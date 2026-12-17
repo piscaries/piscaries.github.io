@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What Matters More Than the Model: The Hidden Blind Spots That Hold Back Machine Learning Optimization, and How Coding Agents Help Get the System Right Faster · Haifeng (Kevin) Zhao</title>
+<meta name="description" content="What really slows down production machine learning (ML), the blind spots teams usually miss, and which parts agents can speed up. Lessons from Klaviyo.">
+<meta property="og:title" content="What Matters More Than the Model: The Hidden Blind Spots That Hold Back Machine Learning Optimization, and How Coding Agents Help Get the System Right Faster · Haifeng (Kevin) Zhao">
+<meta property="og:description" content="What really slows down production machine learning (ML), the blind spots teams usually miss, and which parts agents can speed up. Lessons from Klaviyo.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://piscaries.github.io/posts/what-matters-more-than-the-model/">
+<meta property="og:image" content="https://piscaries.github.io/images/what-matters-more-than-the-model/7490b2c486.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://piscaries.github.io/posts/what-matters-more-than-the-model/">
+<link rel="alternate" type="application/rss+xml" title="Haifeng (Kevin) Zhao" href="/feed.xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="site"><a class="name" href="/">Haifeng (Kevin) Zhao</a><nav><a href="/">Writing</a><a href="/about/">About</a><a href="/feed.xml">RSS</a></nav></header>
+<main>
+<article>
+<h1>What Matters More Than the Model: The Hidden Blind Spots That Hold Back Machine Learning Optimization, and How Coding Agents Help Get the System Right Faster</h1>
+<p class="meta"><time datetime="2026-11-20">November 20, 2026</time></p>
+<p class="note">Originally published on <a href="https://klaviyo.tech/what-matters-more-than-the-model-the-hidden-blind-spots-that-hold-back-machine-learning-86b47381299b">Medium</a>.</p>
+<p><em>What really slows down production machine learning (ML), the
+blind spots teams usually miss, and which parts agents can speed up.
+Lessons from Klaviyo.</em></p>
+<p><a href="https://www.linkedin.com/in/haifengzhao/">Haifeng Zhao</a>,
+<a href="https://www.linkedin.com/in/jason-ma-5a4b2090/">Jason Ma</a>,
+<a href="https://www.linkedin.com/in/huanbiao-richard-zhu/">Richard
+Zhu</a></p>
+<p><img src="/images/what-matters-more-than-the-model/7490b2c486.png"
+alt="Illustration of a production ML pipeline: data sources flow into storage, feature processing, model training at an engineer’s workstation, a model, and serving to devices, then an A/B test and a metrics dashboard, with a feedback loop back to the start. Amber warning icons mark hidden problems along the way, and people work with robot agents to inspect them." /></p>
+<h2 id="the-bottleneck-isnt-the-model">The bottleneck isn’t the
+model</h2>
+<p>Many people, ML engineers included, spend most of their ML time on
+feature engineering and modeling. But if a team works mainly on those
+two, its gains usually stop growing after a while. The first one or two
+improvements after launch usually land. After that, the business metric
+gets harder and harder to move.</p>
+<p>What blocks long-term improvement is partly technical and partly
+organizational.</p>
+<p><strong>On the technical side, Machine Learning systems fail
+differently from ordinary software.</strong> In ordinary software, most
+bugs are loud: a test fails, a request errors out. In ML, many bugs are
+silent, and some of them push the offline metric <em>up</em>. The
+problem is the data, or the measurement, or a wrong assumption, or
+sometimes how the business problem was understood in the first place.
+These mistakes show up at four levels, and none of them gets fixed by a
+better model architecture or by adding features. If any one level is
+wrong, the gain never reaches the business, no matter how good the model
+is.</p>
+<ul>
+<li><strong>Metric definition: the metric doesn’t measure what it claims
+to.</strong> The optimized number drifts away from what it is meant to
+capture and from what customers care about, and the harder the model
+pushes on it, the wider the gap gets.</li>
+<li><strong>Offline evaluation: offline results don’t predict online
+ones.</strong> The offline data only shows what happened at the hours
+the old model picked, so it carries that model’s bias. Features can leak
+the outcome. The code can have bugs. The online and offline
+implementations drift apart over time. Any one of these pulls offline
+evaluation away from what happens online, and gains that look real
+offline often vanish after launch.</li>
+<li><strong>Online analysis: the statistics run, but the conclusion is
+wrong.</strong> A wrong grouping, exclusion or significance rule still
+produces a clean-looking number. It’s just the answer to a different
+question.</li>
+<li><strong>Operation: failures go unnoticed.</strong> The service stays
+up and the usual monitors stay green. Meanwhile the system is running on
+missing data, stale scores or whatever a skipped job left behind, and
+its output still looks normal.</li>
+</ul>
+<p><strong>On the organizational side, two problems compound these
+technical issues.</strong></p>
+<ul>
+<li><strong>The work crosses teams, and nobody owns the gaps.</strong>
+Data, metrics, modeling and online evaluation usually sit with different
+teams. People join and leave, and each team’s understanding of the
+definitions slowly drifts. A problem that spans teams rarely has a clear
+owner.</li>
+<li><strong>Engineering discipline is missing.</strong> Software design
+principles and ML practices aren’t standardized. Metric logic gets
+copied into several scripts, and a job with no input still reports
+success. Training data includes information the model won’t have at
+prediction time, and A/B results get counted before outcomes are
+complete. The system gets harder to clean up each year, and coding
+agents without shared rules copy these patterns faster than anyone can
+review them.</li>
+</ul>
+<p>Many ML system problems can be identified and fixed by coding agents,
+but there are still areas where people have to lead. Agents do well when
+the work has a known recipe and a metric to check against, as feature
+engineering and model architecture do, once that metric can be trusted.
+The blind spots above have neither: they depend on the specific
+optimization problem and the specific system, and no ready-made test
+flags them. Spotting them still takes people who know where to look.
+Once people turn that search into narrow, stage-by-stage checklists,
+agents can run the checks across the whole system.</p>
+<p>We would like to share our work on PESTO (Personalized Send Time
+Optimization), Klaviyo’s model for choosing the best hour to send each
+recipient an email. (In this post, customers are the brands that use
+Klaviyo, and recipients are the people who get their emails.) We start
+with a few blind spots we found in PESTO, then show how agents make a
+full review of an ML system practical, and end with the ground rules we
+use when agents fix and improve ML systems.</p>
+<h2 id="a-few-blind-spots-we-found-in-pesto">A few blind spots we found
+in PESTO</h2>
+<p>Here is one concrete example from PESTO for each of the four
+levels.</p>
+<h2
+id="metric-definition-the-facts-a-metric-assumes-may-not-match-reality">Metric
+definition: the facts a metric assumes may not match reality</h2>
+<p>Our model assumes an open means a person looked at the email, so it
+relies on the upstream machine-open flag to remove the opens that don’t.
+That flag is hard to get right. Apple’s Mail Privacy Protection
+downloads emails in the background, tracking pixel included, without the
+person opening them. Gmail’s image proxy caches images, which hides the
+device and repeat opens. A machine open and a human open can look almost
+the same in the data, so no flag catches all of them.</p>
+<p>So we moved the model’s focus to clicks, both as a training label and
+as the main metric for offline model selection, and kept opens and
+conversions as guardrails, since a sharp drop in either still signals
+harm.</p>
+<h2 id="offline-evaluation-the-model-saw-the-answer-early">Offline
+evaluation: the model saw the answer early</h2>
+<p>Everyone in ML knows to keep training and evaluation data apart so
+information doesn’t leak. Feature engineering can leak too, though, and
+email is an easy place for it to happen. Because of time zones and
+delivery gaps, the same email can reach different people hours apart.
+Handle the details carelessly and the leak is very hard to see.</p>
+<p>In our dataset, all recipients of a campaign shared one feature
+cutoff: the campaign’s last delivery time. So for early recipients,
+their own reaction to the email leaked into their features, which
+serving never has when it scores. Replay, our offline estimate of a new
+model’s lift, showed a 10%–20% click lift. Online, the lift was under
+5%.</p>
+<p>After we moved each recipient’s feature cutoff to their own scoring
+time, with a regression test to guard it, replay lift became much more
+consistent with online results. The shared cutoff was a sensible habit
+from the early days, and a detail this small was easy to keep through
+later cleanups.</p>
+<h2 id="online-analysis-one-test-two-numbers">Online analysis: one test,
+two numbers</h2>
+<p>The internal product analysis reported that a test lifted clicks by
++1%. The ML team’s A/B readout reported +3.5%. Two numbers for one test
+undermine trust in both, and nobody can tell from them whether the new
+model works. Both were computed as designed, but only one kept the
+randomization.</p>
+<p>The root cause was grouping. The A/B readout compared people by the
+group they were assigned to. The product analysis grouped them by the
+model that actually served them, so whenever the new model had no
+prediction and the send fell back to a predefined hour, that person was
+counted in the default-hour group instead of the new model’s. Those
+recipients had no history, and many were new subscribers, who can be
+more active, so moving them pulled the measured lift down. Which
+recipients fall back isn’t random, so this grouping no longer compares
+like with like.</p>
+<p>The fix: use intention-to-treat analysis based on assigned groups as
+the primary experiment readout, computed from a shared outcomes table,
+so teams make decisions using the same metric and definition.</p>
+<h2
+id="operation-the-system-ran-fine-but-the-scores-were-stale">Operation:
+the system ran fine, but the scores were stale</h2>
+<p>When a scoring job got no input, it still reported success and the
+old scores stayed live. Sends went out as usual, so some recipients kept
+getting sends based on scores that were months old, with no error
+anywhere. Ingestion, scoring, storage and serving each had an owner, but
+nobody owned investigating the chain as a whole. We only found it by
+tracing each send back to the scoring run behind its score.</p>
+<p>The fix: scores now carry their age and stop being used once they
+expire, and a job with missing input fails outright and notifies its
+owner. We also listed every way the pipeline can fail, with its alert
+and owner, and filled the gaps.</p>
+<h2 id="what-they-have-in-common">What they have in common</h2>
+<p>None of these four problems was one person’s mistake, and most sat at
+handoffs between teams or stages. They led us to two lessons:</p>
+<ul>
+<li>Troubleshoot end to end. Look past the model at how the data is
+produced, how labels are defined and how reports are computed, and knock
+out assumptions one at a time.</li>
+<li>Keep one source of truth across teams, and give every problem a
+clear owner.</li>
+</ul>
+<h2 id="agents-make-a-full-review-of-an-ml-system-practical">Agents make
+a full review of an ML system practical</h2>
+<p>The four issues above are only examples. A production ML system
+likely has many more like them. In the past, it was hard for ML teams to
+review a whole system end to end to find them: most ML issues don’t
+crash anything, so only experienced people can spot them, and those
+people rarely have time to dig through code, data, docs and tickets
+across several repositories.</p>
+<p>Coding agents helped us make this review more practical. With
+experienced engineers defining the scope and review criteria, agents
+could examine code, documentation, and pipeline behavior across the
+system, while people validated the findings and made the final
+decisions. With agents, we split PESTO into 12 stages, reviewed each
+one, and found more than 130 issues. These ranged from correctness risks
+to smaller maintainability and engineering quality improvements.</p>
+<p><strong>Here’s how we ran it:</strong></p>
+<ol type="1">
+<li><strong>Set the bar first:</strong> check each stage for correct
+logic, proven on a small example, and for how easy it will be to change
+later.</li>
+<li><strong>Break each stage into narrow tasks:</strong> hand each task
+to a subagent, a separate agent that does one job, and give each stage a
+checklist the review must pass.</li>
+<li><strong>Give every task the same rules:</strong> cite a file and
+line for every claim, flag anything uncertain, change no code, and ask
+before querying data.</li>
+<li><strong>Sweep first, then go deep:</strong> run a quick read-only
+pass over all 12 stages, then review each stage in depth, mostly in
+parallel.</li>
+<li><strong>Leave decisions to people:</strong> have agents write up the
+options and evidence, and let people make the calls and review every
+issue.</li>
+</ol>
+<p>The figure below shows the 12 stages and the key checks for each.</p>
+<p><img src="/images/what-matters-more-than-the-model/92173cfa57.png"
+alt="Cards showing the 12 stages of an end-to-end ML review and key checks for each: goal and metrics, tracking data and labels, features, training, offline evaluation, replay, scoring and decision policy, deployment, A/B readout, retraining and refresh, monitoring and alerts, and impact reporting, plus checks across all stages: a named owner per stage and no unchecked manual steps. The full list of checks follows in the text." /></p>
+<p>Terms used in the figure: <em>replay</em> uses logged sends and the
+probability of each chosen send time to estimate the lift a model would
+have produced. We are adding randomized sends to make these estimates
+more reliable. A <em>gate</em> is a check a model or change must pass
+before it moves on. A label or outcome is <em>mature</em> once its
+measurement window has closed. A <em>fallback</em> is a decision made by
+a default rule because the model had no answer. <em>Shadow</em> means
+running a new model on live traffic without acting on its output, before
+ramping up its share. <em>Power</em> is the chance a test detects a real
+effect of the expected size.</p>
+<h2
+id="ground-rules-for-using-agents-to-fix-and-improve-ml-systems">Ground
+rules for using agents to fix and improve ML systems</h2>
+<p>Many of the 130+ issues would be nice to fix, but they aren’t urgent.
+We narrowed them down to a dozen or so that had to be fixed: issues that
+made data wrong, made reported numbers disagree, or were high-risk
+manual steps. Most of the rest were craftsmanship issues, worth cleaning
+up but not urgent.</p>
+<p>With that list in hand, the next step was having agents fix them. If
+every engineer runs their own agent setup, the same thing gets done
+several ways and becomes new tech debt, so the team first agrees on how
+people use agents and how far agents can go on their own.</p>
+<p><strong>Principles</strong></p>
+<ol type="1">
+<li><strong>One shared agent setup for the whole team:</strong> agent
+instructions, automated hooks and permissions live in the repository and
+get reviewed like code.</li>
+<li><strong>Guidelines where exceptions are fine, enforced checks where
+they aren’t:</strong> anything that must happen every time is enforced
+by hooks and CI.</li>
+<li><strong>Hand agents the bulk work a machine can verify:</strong>
+agents do the work, CI judges it, and people handle only the
+exceptions.</li>
+<li><strong>For exploratory work, people set the direction and the
+budget:</strong> agents run the experiment loop within those
+bounds.</li>
+<li><strong>Keep evaluation out of the agent’s reach:</strong> gates and
+held-out test sets live in infrastructure the agent can’t change, and
+the final held-out set is used once, after the candidate is frozen.
+Every “win” it reports stays a candidate until a gate confirms it.</li>
+<li><strong>Every change gets an independent check:</strong> a reviewer
+that had no part in the work goes over it before it merges.</li>
+<li><strong>People make the calls that have no right answer, change a
+definition, or can’t be undone:</strong> agents prepare the options and
+the evidence.</li>
+</ol>
+<p><strong>Engineering discipline for ML systems.</strong> The
+principles above are about how to work with agents. Separately, ML
+systems need engineering discipline of their own, and people and agents
+both have to follow it. In our review, roughly 80% of the issues were
+related to gaps in the seven engineering practices below. Strengthening
+these practices could help prevent similar issues in the future. The
+rest came down to ML, statistics or product judgment.</p>
+<ol type="1">
+<li><strong>One definition, in one place (single source of
+truth):</strong> metrics, labels and exclusion lists each live in
+exactly one place.</li>
+<li><strong>Fail explicitly (fail fast):</strong> missing pipeline input
+fails the job instead of quietly falling back to a default. At serving
+time, a missing prediction gets an explicit, logged fallback.</li>
+<li><strong>Record what actually happened (observability):</strong> log
+the actual decision, the probability, the scoring version and the
+fallback reason.</li>
+<li><strong>Checks have to be able to block a release (enforceable
+gates):</strong> gates are written as code, so a failed check stops the
+release.</li>
+<li><strong>Process as code:</strong> config, launch, rollback and
+alerts don’t depend on manual steps.</li>
+<li><strong>Extend by config, not by copying (open-closed
+principle):</strong> adding a new channel or model type takes a config
+change or a new module, not a copied pipeline.</li>
+<li><strong>Data has a contract (design by contract):</strong> schema,
+version and point in time all have to be right; a feature that isn’t
+available at scoring time can’t be used in training either.</li>
+</ol>
+<p><img src="/images/what-matters-more-than-the-model/e552a8d848.png"
+alt="Diagram: ground rules for fixing ML systems with agents. Who does what: agents do verifiable bulk work, people steer exploratory work, people decide hard calls. Four safeguards: shared agent setup, enforced checks, evaluation out of the agent’s reach, independent review. Seven practices for people and agents: single source of truth, fail fast, observability, enforceable gates, process as code, extend by config, data contracts. About 80% of the 130+ issues were avoidable with them." /></p>
+<h2 id="summary">Summary</h2>
+<p>Models and features still matter. But how far an ML system can go is
+often decided by the blind spots outside them. Look for issues end to
+end, across metric definition, offline evaluation, online analysis and
+operation. Then fix the ones that matter, with people and agents working
+together under shared principles and engineering discipline. What you
+get is a more reliable, more stable system: offline and online results
+agree more closely, and we expect each model iteration to take less
+time.</p>
+
+</article>
+<p class="back"><a href="/">← All writing</a></p>
+</main>
+<footer class="site">© 2026 Haifeng (Kevin) Zhao · <a href="https://github.com/piscaries">GitHub</a></footer>
+</body>
+</html>
