@@ -6,7 +6,7 @@ description: "Vibe coding gets an AI prototype working in days. Turning it into 
 
 *Vibe coding gets an AI prototype working in days. Turning it into a product people can depend on still demands real, heavy software engineering.*
 
-*By kevin_hf_zhao · Originally published on [NexusDigest Learn](https://nexusdigest.ai/learn/building-nexusdigest-one-person-team-production-architecture).*
+*[Original link](https://nexusdigest.ai/learn/building-nexusdigest-one-person-team-production-architecture)*
 
 ![Building NexusDigest as a One-Person Team](/images/building-nexusdigest-one-person-team/cover-island-a.png)
 
