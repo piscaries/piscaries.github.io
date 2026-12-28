@@ -25,8 +25,7 @@
 <p><em>Wiring coding agents into an autonomous pipeline is easy today.
 Enforcing hard security boundaries outside the model is the real
 engineering problem.</em></p>
-<p><em><a
-href="https://nexusdigest.ai/learn/building-secure-autonomous-multi-agent-coding-system">Original
+<p><em><a href="https://nexusdigest.ai/learn/building-secure-autonomous-multi-agent-coding-system" target="_blank" rel="noopener noreferrer">Original
 link</a></em></p>
 <p><img
 src="/images/building-a-secure-autonomous-multi-agent-coding-system/cover-sandbox-ci-gate.jpg"
@@ -153,44 +152,51 @@ credentials, and mutate state or talk to external networks.</p>
 <tr>
 <td style="text-align: left;">L1: Runtime Sandbox</td>
 <td style="text-align: left;">Firecracker [7], E2B [8], Modal [9]
-(gVisor/KVM), Seatbelt / bubblewrap</td>
+(gVisor), Seatbelt / bubblewrap</td>
 <td style="text-align: left;">• Cloud microVMs (like E2B on Firecracker)
-give each sandbox a guest kernel and <code>nftables</code> egress
-rules.<br>• Stronger against kernel escape than local process
-sandboxes.</td>
+give each sandbox a guest kernel, while gVisor sandboxes (like Modal)
+intercept syscalls in user space, with platform-level
+<code>nftables</code> egress rules.<br>• Stronger isolation than local
+process sandboxes.</td>
 <td style="text-align: left;">• Cloud sandboxes move code off private
-hosts and isolate per session, not per role.<br>• Even Firecracker had
-2026 escape advisories (CVE-2026-5747 [10], CVE-2026-1386 [11]).<br>•
-Local CLI Bash sandboxes are not hard boundaries: file tools, MCPs and
-hooks can run outside them, and reads default wide [12].</td>
+hosts and isolate per session by default, not per role.<br>• Even
+Firecracker had 2026 security advisories (CVE-2026-5747 [10] and host
+jailer CVE-2026-1386 [11]).<br>• Local CLI Bash sandboxes are not hard
+boundaries: file tools, MCPs and hooks can run outside them, and reads
+default wide [12].</td>
 </tr>
 <tr>
 <td style="text-align: left;">L2: Credential Isolation</td>
-<td style="text-align: left;">Hosted credential proxies (such as Claude
-Code Web [12])</td>
-<td style="text-align: left;">• Keeps raw tokens out of the shell.<br>•
-Injects scoped headers only for approved domains.</td>
-<td style="text-align: left;">• Tied to specific hosted surfaces.<br>•
-Local CLI agents still inherit developer-readable files by default.</td>
+<td style="text-align: left;">OIDC / AWS STS / Vault, hosted credential
+proxies (such as Claude Code Web [12])</td>
+<td style="text-align: left;">• Short-lived tokens and brokered proxies
+keep raw long-lived keys out of the shell.<br>• Scoped headers or
+temporary credentials limit blast radius per destination.</td>
+<td style="text-align: left;">• Hosted proxies are tied to specific
+surfaces, and short-lived tokens are rarely scoped per agent role by
+default.<br>• Local CLI agents still inherit developer-readable files on
+disk.</td>
 </tr>
 <tr>
 <td style="text-align: left;">L3: Git &amp; CI Gates</td>
 <td style="text-align: left;">GitHub Enterprise Rulesets [13],
 <code>CODEOWNERS</code>, OPA</td>
-<td style="text-align: left;">• Audited, server-side enforcement at org
-scale.<br>• No custom gate code to maintain.</td>
-<td style="text-align: left;">• Not agent-aware unless curated by hand
-for agent-permission files.<br>• Breaks if an agent holds a bypass
-token.</td>
+<td style="text-align: left;">• Audited, server-side branch protection
+at org scale (with built-in rulesets requiring no custom gate code; OPA
+adds custom Rego policies).</td>
+<td style="text-align: left;">• Repo-hosted CI workflows and check
+scripts can be weakened from a PR's head branch unless pinned to the
+base branch or org-level required workflows.<br>• Breaks if an agent
+holds a bypass token.</td>
 </tr>
 <tr>
 <td style="text-align: left;">L4: Independent Review</td>
 <td style="text-align: left;">CodeRabbit, GitHub Copilot Code Review
 [14]</td>
-<td style="text-align: left;">• Zero-setup, always-on advisory review on
-every PR.</td>
-<td style="text-align: left;">• Advisory rather than blocking, with
-same-vendor blind spots.<br>• Copilot Code Review reads
+<td style="text-align: left;">• Managed advisory review on pull requests
+with low setup overhead.</td>
+<td style="text-align: left;">• Advisory rather than blocking by
+default, with same-vendor blind spots.<br>• Copilot Code Review reads
 <code>.github/copilot-instructions.md</code> from the head branch, so a
 PR can edit its own review rules [14].</td>
 </tr>
@@ -280,8 +286,10 @@ control and Git state from ephemeral, swappable CLI agents.</em></p>
 <h3 id="32-four-hard-controls-enforced-outside-the-model">3.2 Four Hard
 Controls Enforced Outside the Model</h3>
 <p>Because Python code and Git sit between every LLM step, four hard
-controls can be enforced in OS permissions and CI rather than
-prompts.</p>
+controls can be enforced in OS permissions and CI rather than prompts.
+(In my implementation below, Layer 1 combines Section 2's runtime and
+credential isolation, while Layer 2 enforces per-role scope, sandbox
+preflight and command allowlists before launch.)</p>
 <h4 id="layer-1-separate-os-accounts-secrets-and-network-access">Layer
 1: Separate OS Accounts, Secrets, and Network Access</h4>
 <p>The main risk on a shared machine is simple: if an agent runs under
@@ -307,12 +315,14 @@ access</strong>: Agents cannot switch accounts or run arbitrary
 privileged commands. Instead, any privileged action goes through a fixed
 set of 11 small, root-owned helper scripts (<code>sudoers</code>
 wrappers) that each do one narrow job: they reject launch files editable
-by other users or groups, prevent task replay, pass QA test secrets over
-standard input rather than files, scrub secrets from logs on exit, and
-physically block pushes to <code>main</code>, <code>master</code> and
-<code>release*</code>. Because root-owned wrappers are themselves a
-privilege-escalation surface, they are kept small and covered by Layer
-3's high-sensitivity human review.</li>
+by other users or groups, prevent task replay, pass disposable QA test
+secrets over standard input rather than files, scrub secrets from logs
+on exit, and reject pushes to <code>main</code>, <code>master</code> and
+<code>release*</code> on wrapper-mediated operations (backed by
+server-side branch protection and a non-merge agent Git token). Because
+root-owned wrappers are themselves a privilege-escalation surface, they
+are kept small and covered by Layer 3's high-sensitivity human
+review.</li>
 <li><strong>Two-way network isolation</strong>: A private Tailscale
 network hides self-hosted Git and CI from the public internet. Going the
 other way, because an untrusted PR job is already inside that private
@@ -341,11 +351,12 @@ upfront checks.</p>
 which folders it is allowed to modify, and changes outside those folders
 are rejected. Planning and design roles are confined to design docs and
 run artifacts rather than source code or CI configs.</li>
-<li><strong>Capability preflight</strong>: Before starting a worker, the
-control plane checks that the chosen CLI tool declares and enables every
-sandbox rule the role requires, refusing to start on any gap. This
-catches misconfigurations upfront, though it cannot prove a vendor's
-sandbox is bug-free.</li>
+<li><strong>Capability preflight and command allowlists</strong>: Before
+starting a worker, the control plane checks that the chosen CLI tool
+declares and enables every sandbox rule and narrow command/tool
+allowlist (replacing brittle command denylists) that the role requires,
+refusing to start on any gap. This catches misconfigurations upfront,
+though it cannot prove a vendor's sandbox is bug-free.</li>
 </ul>
 <p><img
 src="/images/building-a-secure-autonomous-multi-agent-coding-system/fig-s3-2-layer2-scope-preflight.png"
@@ -374,10 +385,10 @@ passing silently)</strong>: If a required CI or policy check is missing,
 malformed or fails to run, the merge gate blocks by default
 (fail-closed) rather than letting the PR through.</li>
 <li><strong>3. Pre-merge commit check (stops unreviewed commits pushed
-after approval)</strong>: Right before calling the merge API, the
-control plane verifies that the remote branch tip still matches the
-exact commit SHA (content fingerprint) that passed review and CI,
-blocking any commit slipped in during the approval window.</li>
+after approval)</strong>: When calling the merge API, the control plane
+passes the exact commit SHA (content fingerprint) that passed review and
+CI so the Git server rejects the merge atomically if any unreviewed
+commit slipped in during the approval window.</li>
 </ul>
 <p><img
 src="/images/building-a-secure-autonomous-multi-agent-coding-system/fig-s3-2-layer3-merge-gates.png"
@@ -406,17 +417,19 @@ Cross-model review is still a probabilistic defense rather than a formal
 proof, but it cuts correlated single-family blind spots.</li>
 <li><strong>Runtime model verification</strong>: After every step
 finishes, the control plane reads the actual model name reported by the
-CLI (not full agent traces) and compares it to policy. Any unexpected
-model mismatch is rejected automatically; when a CLI tool does not
-report which model ran, the run is explicitly flagged as unverified in
-the audit log.</li>
+CLI (not full agent traces) and compares it against policy (primary or
+approved backup). Any unexpected model mismatch is rejected
+automatically. When a CLI tool does not report which model ran, the run
+is flagged as unverified in the audit log (and high-sensitivity PRs
+should fail closed or require manual override; enterprise teams should
+cross-check immutable LLM gateway logs).</li>
 </ul>
 <p><img
 src="/images/building-a-secure-autonomous-multi-agent-coding-system/fig-s3-2-layer4-cross-model.png"
-alt="Layer 4: Cross-model-family read-only review with cumulative author tracking and runtime model telemetry verification" />
+alt="Layer 4: Cross-model-family read-only review with cumulative author tracking and runtime model checks" />
 <em>Figure 7: Layer 4 tracks every authoring model family cumulatively
-across rework rounds and verifies observed runtime model telemetry
-against policy.</em></p>
+across rework rounds and verifies the CLI-reported model name against
+policy.</em></p>
 <blockquote>
 <p><strong>What This Setup Still Does Not Solve</strong> This system is
 not complete or foolproof. Local macOS agent steps do not yet restrict
@@ -475,7 +488,7 @@ base-branch CI check evaluating its own PR, and cannot slip unreviewed
 code onto <code>main</code>.</p>
 <p><img
 src="/images/building-a-secure-autonomous-multi-agent-coding-system/fig-s4-audit-timeline.png"
-alt="Sanitized audit timeline excerpt showing role isolation, cross-model convergence, base-branch permission gate, and commit-pinned merge" />
+alt="Illustrative composite of verified controls showing role isolation, cross-model convergence, base-branch permission gate, and commit-pinned merge" />
 <em>Figure 8: Illustrative composite of the verified controls in Section
 4: a four-stage review and merge flow (role separation, cumulative
 cross-model convergence, base-branch permission-diff with human
@@ -530,23 +543,25 @@ The cleanest way to roll it out without reinventing existing tools is to
 split the work into three parts:</p>
 <ul>
 <li><strong>Use existing tools for the base layers</strong>: For runtime
-isolation and egress control, cloud-friendly teams can use managed
-microVMs (E2B [8] or Modal [9]) while private-network teams can run
-headless Linux CI runners with Rootless Docker and per-user firewalls.
-Move long-lived secrets off developer laptops into AWS Secrets Manager
-or Vault with short-lived OIDC tokens or credential proxies, and keep
-GitHub Enterprise Rulesets [13] and <code>CODEOWNERS</code> for base
-branch protection.</li>
+isolation and egress control, cloud-friendly teams can use managed cloud
+sandboxes or microVMs (E2B [8] or Modal [9]) while private-network teams
+can run headless Linux CI runners with Rootless Docker and per-user
+firewalls. Move long-lived secrets off developer laptops into AWS
+Secrets Manager or Vault with short-lived OIDC tokens or credential
+proxies, and keep GitHub Enterprise Rulesets [13] and
+<code>CODEOWNERS</code> for base branch protection.</li>
 <li><strong>Add the three multi-agent patterns from this post on
 top</strong>: Guided by Meta's Rule of Two [6] and OWASP least-privilege
 principles [5], separate agent roles and worktrees so no single session
-combines untrusted input, broad secrets and unrestricted egress, and
-verify sandbox settings before launch (Layers 1 and 2). Run a
-base-branch watch-list check in CI so a PR cannot weaken its own
-security rules, backed by a short threat model, human approval and a
-pre-merge commit SHA check (Layer 3). Require cross-model-family review
-on high-risk diffs with a quota-failover rule, runtime model checks and
-periodic configuration drift checks (Layer 4).</li>
+combines untrusted input, sensitive data or secrets, and state mutation
+or external egress, and verify sandbox settings and command allowlists
+before launch (Layers 1 and 2). Run a base-branch watch-list check in CI
+so a PR cannot weaken its own security rules, backed by a short threat
+model, human approval (<code>CODEOWNERS</code> review or
+<code>/approve</code>) and a commit-SHA-pinned merge or Merge Queue
+(Layer 3). Require cross-model-family review on high-risk diffs with a
+quota-failover rule, runtime model checks (backed by LLM gateway logs
+where available) and periodic configuration drift checks (Layer 4).</li>
 <li><strong>Set three clear daily rules for every engineer</strong>:
 Keep production and admin keys out of repository folders and local
 <code>.env</code> files, include a short threat model on any PR that
